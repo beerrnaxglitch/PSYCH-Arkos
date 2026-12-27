@@ -47,7 +47,20 @@ jobs:
           # Primera prueba sin video, Discord ni Lua
           sed -i -E '/<define name="(VIDEOS|DISCORD|LUA)_ALLOWED"/d' Project.xml
 
-          haxelib run lime rebuild linux -release -arm64 -D HXCPP_ARM64
+          # La libreria lime de haxelib no trae binario ARM64: compilarlo desde el codigo
+          git clone --depth 1 --branch 8.1.2 --recurse-submodules --shallow-submodules \
+            https://github.com/openfl/lime.git /opt/lime-src
+          LIMEDIR=$(haxelib libpath lime)
+          rm -rf "$LIMEDIR/project"
+          cp -r /opt/lime-src/project "$LIMEDIR/project"
+          (cd "$LIMEDIR/project" && haxelib run hxcpp Build.xml -DHXCPP_ARM64 -DHXCPP_M64)
+          # Parar aqui si no salio un binario ARM64
+          OK=""
+          for f in "$LIMEDIR"/ndll/*/lime.ndll; do
+            if readelf -h "$f" 2>/dev/null | grep -q AArch64; then OK="$f"; fi
+          done
+          echo "lime ARM64: $OK"
+          test -n "$OK"
           haxelib run lime build Project.xml linux -release -arm64 -D HXCPP_ARM64 -D officialBuild
 
           # Armar la carpeta lista para copiar a /roms/ports
