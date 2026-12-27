@@ -20,7 +20,7 @@ jobs:
           echo "deb http://archive.debian.org/debian-security buster/updates main" >> /etc/apt/sources.list
           apt-get -o Acquire::Check-Valid-Until=false update
           apt-get install -y build-essential git curl ca-certificates python3 \
-            libgc1c2 libpcre3 zlib1g-dev libgl1-mesa-dev libglu1-mesa-dev \
+            neko libgc1c2 libpcre3 zlib1g-dev libgl1-mesa-dev libglu1-mesa-dev \
             libegl1-mesa-dev libgles2-mesa-dev libasound2-dev libpulse-dev \
             libx11-dev libxext-dev libxi-dev libxrandr-dev libxinerama-dev \
             libxcursor-dev libdrm-dev libgbm-dev libudev-dev libdbus-1-dev
@@ -30,10 +30,10 @@ jobs:
           curl -fL https://github.com/jeremyfa/build-haxe/releases/download/haxe-haxe43-a8cbe5afdd/haxe-haxe43-a8cbe5afdd-linux-arm64.tar.gz \
             | tar xz -C /opt/haxe
           HAXEDIR=$(dirname "$(find /opt/haxe -type f -name haxe | head -n1)")
-          NEKODIR=$(dirname "$(find /opt/haxe -name 'libneko.so*' | head -n1)")
-          export PATH="$HAXEDIR:$NEKODIR:$PATH"
-          export LD_LIBRARY_PATH="$NEKODIR"
-          export NEKOPATH="$NEKODIR"
+          # Usar el Neko de Debian (el incluido pide glibc 2.29)
+          rm -rf /opt/haxe/haxe/neko
+          export PATH="$HAXEDIR:$PATH"
+          export NEKOPATH=/usr/lib/aarch64-linux-gnu/neko
           export HAXE_STD_PATH="$(find /opt/haxe -type d -name std | head -n1)"
           haxe --version
 
