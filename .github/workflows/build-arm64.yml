@@ -53,6 +53,32 @@ jobs:
           LIMEDIR=$(haxelib libpath lime)
           rm -rf "$LIMEDIR/project"
           cp -r /opt/lime-src/project "$LIMEDIR/project"
+          # Quitar instrucciones x86 (MMX/SSE), que no existen en ARM64
+          python3 - "$LIMEDIR/project" << 'PATCH'
+          import os, re, sys
+          xml = re.compile(r'-mmmx|-msse|-mssse3|mixer_sse|resampler_sse|pixman-(sse|ssse3|mmx)|(HAVE|USE)_S?SSE|USE_X86_MMX')
+          hdr = re.compile(r'^[ \t]*#[ \t]*define[ \t]+((HAVE|USE)_S?SSE\w*|USE_X86_MMX)\b.*$', re.M)
+          for root, _, files in os.walk(sys.argv[1]):
+              for name in files:
+                  path = os.path.join(root, name)
+                  if name.endswith('.xml'):
+                      lines = open(path, errors='surrogateescape').readlines()
+                      keep = []
+                      for line in lines:
+                          tag = line.strip()
+                          if xml.search(tag) and tag.startswith('<') and tag.endswith('/>'):
+                              print('quitado:', tag)
+                          else:
+                              keep.append(line)
+                      if keep != lines:
+                          open(path, 'w', errors='surrogateescape').writelines(keep)
+                  elif name.startswith('config') and name.endswith('.h'):
+                      text = open(path, errors='surrogateescape').read()
+                      fixed, n = hdr.subn('/* sin SSE en ARM64 */', text)
+                      if n:
+                          print('parchado:', path, n)
+                          open(path, 'w', errors='surrogateescape').write(fixed)
+          PATCH
           (cd "$LIMEDIR/project" && haxelib run hxcpp Build.xml -DHXCPP_ARM64 -DHXCPP_M64)
           # Parar aqui si no salio un binario ARM64
           OK=""
