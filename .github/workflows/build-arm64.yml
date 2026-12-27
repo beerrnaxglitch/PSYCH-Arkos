@@ -47,8 +47,8 @@ jobs:
           # Primera prueba sin video, Discord ni Lua
           sed -i -E '/<define name="(VIDEOS|DISCORD|LUA)_ALLOWED"/d' Project.xml
 
-          haxelib run lime rebuild linux -release -D HXCPP_ARM64
-          haxelib run lime build Project.xml linux -release -D HXCPP_ARM64 -D officialBuild
+          haxelib run lime rebuild linux -release -arm64 -D HXCPP_ARM64
+          haxelib run lime build Project.xml linux -release -arm64 -D HXCPP_ARM64 -D officialBuild
 
           # Armar la carpeta lista para copiar a /roms/ports
           mkdir -p /work/salida/psychengine/libs.aarch64
@@ -102,6 +102,19 @@ jobs:
           pm_finish
           LAUNCHER
           chmod +x '/work/salida/Psych Engine.sh' /work/salida/psychengine/PsychEngine
+          # Poner el lime.ndll ARM64 y comprobarlo
+          arch() { readelf -h "$1" 2>/dev/null | grep -E 'Machine' || echo "no es ELF"; }
+          LIME=""
+          while IFS= read -r f; do
+            echo "$f: $(arch "$f")"
+            if arch "$f" | grep -q AArch64; then LIME="$f"; fi
+          done < <(find /root/haxelib/lime export -name '*lime*.ndll')
+          if [ -z "$LIME" ]; then
+            echo "ERROR: no se genero ningun lime.ndll ARM64"
+            exit 1
+          fi
+          cp "$LIME" /work/salida/psychengine/lime.ndll
+          arch /work/salida/psychengine/lime.ndll
           EOF
 
       - name: Compilar dentro de Debian 10
