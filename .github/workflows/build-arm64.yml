@@ -42,6 +42,8 @@ jobs:
           cd psych
 
           haxelib setup /root/haxelib
+          # Alinear la memoria a 8 bytes: evita Bus error en los hilos en ARM64
+          export HXCPP_ALIGN_ALLOC=1
           sh setup/unix.sh
 
           # Primera prueba sin video, Discord ni Lua
@@ -87,7 +89,7 @@ jobs:
           done
           echo "lime ARM64: $OK"
           test -n "$OK"
-          haxelib run lime build Project.xml linux -release -arm64 -D HXCPP_ARM64 -D officialBuild
+          haxelib run lime build Project.xml linux -release -arm64 -D HXCPP_ARM64 -D HXCPP_ALIGN_ALLOC -D officialBuild
 
           # Armar la carpeta lista para copiar a /roms/ports
           mkdir -p /work/salida/psychengine/libs.aarch64
@@ -133,10 +135,37 @@ jobs:
 
           chmod +x "$GAMEDIR/$BINARY"
 
+          # Diagnostico temporal
+          echo "=== DIAGNOSTICO ==="
+          ldd --version | head -n1
+          ls -l "$GAMEDIR" "$GAMEDIR/libs.aarch64"
+          for f in "$BINARY" lime.ndll; do
+            echo "--- ldd $f"
+            ldd "$GAMEDIR/$f"
+          done
+          echo "=== FIN DIAGNOSTICO ==="
+
+          # Usar el SDL2 de ArkOS (sabe manejar la pantalla) en vez del incluido en lime.ndll
+          SYS_SDL="/usr/lib/aarch64-linux-gnu/libSDL2-2.0.so.0"
+          echo "=== SDL del sistema ==="
+          ls -l /usr/lib/aarch64-linux-gnu/libSDL2*
+          [ -e "$SYS_SDL" ] && export SDL_DYNAMIC_API="$SYS_SDL"
+
           # gptokeyb solo para poder cerrar con Select+Start
           $GPTOKEYB "$BINARY" &
           pm_platform_helper "$GAMEDIR/$BINARY"
-          ./"$BINARY"
+          free -m
+          # Rastreo del fallo: muestra en que archivo se rompe
+          SEGF="/lib/aarch64-linux-gnu/libSegFault.so"
+          if [ -f "$SEGF" ]; then
+            LD_PRELOAD="$SEGF" SEGFAULT_SIGNALS="bus segv abrt" ./"$BINARY"
+          else
+            echo "AVISO: no existe libSegFault.so"
+            ./"$BINARY"
+          fi
+          echo "=== Codigo de salida: $? ==="
+          free -m
+          dmesg | tail -n 40
 
           pm_finish
           LAUNCHER
