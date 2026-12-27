@@ -46,6 +46,14 @@ jobs:
           export HXCPP_ALIGN_ALLOC=1
           sh setup/unix.sh
 
+          # Activar la alineacion a 8 bytes dentro de hxcpp (la opcion -D no llega a g++)
+          HXDIR=$(haxelib libpath hxcpp)
+          for h in "$HXDIR/include/hxcpp.h" "$HXDIR/include/hx/GC.h"; do
+            sed -i '1i #define HXCPP_ALIGN_ALLOC' "$h"
+            head -n 1 "$h" | grep -q HXCPP_ALIGN_ALLOC
+            echo "alineacion activada en $h"
+          done
+
           # Primera prueba sin video, Discord ni Lua
           sed -i -E '/<define name="(VIDEOS|DISCORD|LUA)_ALLOWED"/d' Project.xml
 
