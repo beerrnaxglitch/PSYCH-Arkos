@@ -57,7 +57,7 @@ jobs:
           python3 - "$LIMEDIR/project" << 'PATCH'
           import os, re, sys
           xml = re.compile(r'-mmmx|-msse|-mssse3|mixer_sse|resampler_sse|pixman-(sse|ssse3|mmx)|(HAVE|USE)_S?SSE|USE_X86_MMX')
-          hdr = re.compile(r'^[ \t]*#[ \t]*define[ \t]+((HAVE|USE)_S?SSE\w*|USE_X86_MMX)\b.*$', re.M)
+          hdr = re.compile(r'^[ \t]*#[ \t]*define[ \t]+((HAVE|USE)_S?SSE\w*|USE_X86_MMX|HAVE_CPUID\w*|HAVE_GCC_GET_CPUID|HAVE_\w*INTRIN_H)\b.*$', re.M)
           for root, _, files in os.walk(sys.argv[1]):
               for name in files:
                   path = os.path.join(root, name)
