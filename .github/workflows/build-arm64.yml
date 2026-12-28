@@ -54,6 +54,21 @@ jobs:
             echo "alineacion activada en $h"
           done
 
+          # Liberar la memoria de la cancion al volver a los menus
+          python3 - << 'CLEAN'
+          import re
+          code = (' Paths.clearStoredMemory(); Paths.clearUnusedMemory();'
+                  ' cpp.vm.Gc.run(true); cpp.vm.Gc.compact();')
+          for name in ('FreeplayState', 'StoryMenuState'):
+              path = 'source/states/' + name + '.hx'
+              text = open(path, encoding='utf-8').read()
+              text, n = re.subn(r'(override function create\(\)[^{]*\{)',
+                                lambda m: m.group(1) + code, text, count=1)
+              assert n == 1, 'no se encontro create() en ' + path
+              open(path, 'w', encoding='utf-8').write(text)
+              print('limpieza agregada en', path)
+          CLEAN
+
           # Primera prueba sin video, Discord ni Lua
           sed -i -E '/<define name="(VIDEOS|DISCORD|LUA)_ALLOWED"/d' Project.xml
 
@@ -143,21 +158,55 @@ jobs:
 
           chmod +x "$GAMEDIR/$BINARY"
 
-          # Diagnostico temporal
-          echo "=== DIAGNOSTICO ==="
-          ldd --version | head -n1
-          ls -l "$GAMEDIR" "$GAMEDIR/libs.aarch64"
-          for f in "$BINARY" lime.ndll; do
-            echo "--- ldd $f"
-            ldd "$GAMEDIR/$f"
-          done
-          echo "=== FIN DIAGNOSTICO ==="
 
           # Usar el SDL2 de ArkOS (sabe manejar la pantalla) en vez del incluido en lime.ndll
           SYS_SDL="/usr/lib/aarch64-linux-gnu/libSDL2-2.0.so.0"
           echo "=== SDL del sistema ==="
-          ls -l /usr/lib/aarch64-linux-gnu/libSDL2*
           [ -e "$SYS_SDL" ] && export SDL_DYNAMIC_API="$SYS_SDL"
+
+          # 1) zram: swap comprimida en la RAM, no usa espacio en disco
+          if $ESUDO modprobe zram && [ -e /sys/block/zram0/disksize ]; then
+            echo 768M | $ESUDO tee /sys/block/zram0/disksize >/dev/null
+            $ESUDO mkswap /dev/zram0 && $ESUDO swapon -p 100 /dev/zram0
+          else
+            echo "AVISO: este sistema no tiene zram"
+          fi
+
+          # 2) archivo pequeno de swap en la memoria interna
+          SWAPFILE="/psych.swap"
+          FREE_MB=$(df -Pm / | awk 'NR==2 {print $4}')
+          echo "Espacio libre en /: ${FREE_MB} MB"
+          # El tamano depende del espacio libre (se dejan al menos 120 MB)
+          SIZE=0
+          [ "$FREE_MB" -gt 420 ] && SIZE=300
+          [ "$FREE_MB" -gt 900 ] && SIZE=768
+          [ "$FREE_MB" -gt 1200 ] && SIZE=1024
+          if [ "$SIZE" -gt 0 ]; then
+            $ESUDO fallocate -l ${SIZE}M "$SWAPFILE"
+            $ESUDO chmod 600 "$SWAPFILE"
+            $ESUDO mkswap "$SWAPFILE" && $ESUDO swapon -p 10 "$SWAPFILE"
+          else
+            echo "AVISO: no hay espacio para el archivo de swap"
+          fi
+          echo 100 | $ESUDO tee /proc/sys/vm/swappiness >/dev/null
+
+          # 3) swap grande en la particion de juegos. exFAT no admite swap directa,
+          #    por eso se monta como dispositivo loop. El archivo se crea una sola vez.
+          BIGSWAP="$GAMEDIR/swap.img"
+          if [ ! -f "$BIGSWAP" ]; then
+            if [ "$(df -Pm "$GAMEDIR" | awk 'NR==2 {print $4}')" -gt 1300 ]; then
+              echo "Creando swap de 1 GB (solo la primera vez, puede tardar varios minutos)"
+              dd if=/dev/zero of="$BIGSWAP" bs=1M count=1024 2>/dev/null || rm -f "$BIGSWAP"
+              sync
+            else
+              echo "AVISO: poco espacio en la SD para la swap grande"
+            fi
+          fi
+          LOOPDEV=""
+          if [ -f "$BIGSWAP" ]; then
+            LOOPDEV=$($ESUDO losetup -f --show "$BIGSWAP")
+            [ -n "$LOOPDEV" ] && $ESUDO mkswap "$LOOPDEV" && $ESUDO swapon -p 5 "$LOOPDEV"
+          fi
 
           # gptokeyb solo para poder cerrar con Select+Start
           $GPTOKEYB "$BINARY" &
@@ -173,7 +222,15 @@ jobs:
           fi
           echo "=== Codigo de salida: $? ==="
           free -m
-          dmesg | tail -n 40
+          dmesg | grep -iE "out of memory|oom-kill" | tail -n 3
+          $ESUDO swapoff "$SWAPFILE" 2>/dev/null
+          $ESUDO rm -f "$SWAPFILE"
+          if [ -n "$LOOPDEV" ]; then
+            $ESUDO swapoff "$LOOPDEV" 2>/dev/null
+            $ESUDO losetup -d "$LOOPDEV"
+          fi
+          echo 60 | $ESUDO tee /proc/sys/vm/swappiness >/dev/null
+          $ESUDO swapoff /dev/zram0 2>/dev/null && echo 1 | $ESUDO tee /sys/block/zram0/reset >/dev/null
 
           pm_finish
           LAUNCHER
