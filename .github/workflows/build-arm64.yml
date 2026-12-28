@@ -69,6 +69,30 @@ jobs:
               print('limpieza agregada en', path)
           CLEAN
 
+          # Con Low Quality activado: sin escenarios ni girlfriend
+          python3 - << 'NOBG'
+          import re
+          path = 'source/states/PlayState.hx'
+          text = open(path, encoding='utf-8').read()
+          low = 'ClientPrefs.data.lowQuality'
+          def patch(pattern, repl, what):
+              global text
+              text, n = re.subn(pattern, repl, text, count=1)
+              assert n == 1, 'no se encontro: ' + what
+              print('sin fondo:', what)
+          patch(r"switch\s*\(curStage\)(\s*\{\s*case 'stage')",
+                lambda m: "switch (" + low + " ? '' : curStage)" + m.group(1), 'escenarios base')
+          patch(r'if\s*\(stageData\.objects != null && stageData\.objects\.length > 0\)',
+                lambda m: 'if(!' + low + ' && stageData.objects != null && stageData.objects.length > 0)', 'objetos del escenario')
+          patch(r'if\s*\(!stageData\.hide_girlfriend\)(\s*\{)',
+                lambda m: 'if (!stageData.hide_girlfriend && !' + low + ')' + m.group(1), 'girlfriend')
+          for call in ('startLuasNamed', 'startHScriptsNamed'):
+              ext = 'lua' if 'Lua' in call else 'hx'
+              patch(call + r"\('stages/' \+ curStage \+ '\." + ext + r"'\);",
+                    lambda m: 'if(!' + low + ') ' + m.group(0), 'script de escenario .' + ext)
+          open(path, 'w', encoding='utf-8').write(text)
+          NOBG
+
           # Primera prueba sin video, Discord ni Lua
           sed -i -E '/<define name="(VIDEOS|DISCORD|LUA)_ALLOWED"/d' Project.xml
 
