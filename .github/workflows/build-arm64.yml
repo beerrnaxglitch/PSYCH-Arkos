@@ -54,6 +54,34 @@ jobs:
             echo "alineacion activada en $h"
           done
 
+          # LuaJIT compilado para ARM64 (el que trae linc_luajit es de PC)
+          git clone --depth 1 --branch v2.1 https://github.com/LuaJIT/LuaJIT.git /opt/luajit
+          make -C /opt/luajit/src BUILDMODE=static -j"$(nproc)"
+          test -f /opt/luajit/src/libluajit.a
+          python3 - "$(haxelib libpath linc_luajit)" << 'LUAXML'
+          import glob, re, sys
+          done = 0
+          for path in glob.glob(sys.argv[1] + '/**/*.xml', recursive=True):
+              text = open(path, encoding='utf-8', errors='replace').read()
+              if not re.search(r'<target\s+id=.haxe.', text) or 'lua' not in text.lower():
+                  continue
+              keep = []
+              for line in text.split('\n'):
+                  other = any(w in line for w in ('Windows', 'Mac', 'Android', 'iPhone', 'iOS'))
+                  if '<lib ' in line and 'lua' in line.lower() and not other:
+                      print('quitado:', line.strip())
+                  else:
+                      keep.append(line)
+              text = '\n'.join(keep)
+              text, n = re.subn(r'(<target\s+id=.haxe.[^>]*>)',
+                                lambda m: m.group(1) + '\n<lib name="/opt/luajit/src/libluajit.a" if="linux" />',
+                                text, count=1)
+              open(path, 'w', encoding='utf-8').write(text)
+              print('LuaJIT ARM64 enlazado en', path)
+              done += n
+          assert done, 'no se encontro el xml de linc_luajit'
+          LUAXML
+
           # Liberar la memoria de la cancion al volver a los menus
           python3 - << 'CLEAN'
           import re
@@ -93,8 +121,8 @@ jobs:
           open(path, 'w', encoding='utf-8').write(text)
           NOBG
 
-          # Primera prueba sin video, Discord ni Lua
-          sed -i -E '/<define name="(VIDEOS|DISCORD|LUA)_ALLOWED"/d' Project.xml
+          # Sin video ni Discord (Lua y HScript activados)
+          sed -i -E '/<define name="(VIDEOS|DISCORD)_ALLOWED"/d' Project.xml
 
           # La libreria lime de haxelib no trae binario ARM64: compilarlo desde el codigo
           git clone --depth 1 --branch 8.1.2 --recurse-submodules --shallow-submodules \
