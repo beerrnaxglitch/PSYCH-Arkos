@@ -82,6 +82,12 @@ jobs:
           assert done, 'no se encontro el xml de linc_luajit'
           LUAXML
 
+          # Permitir 30 FPS en el menu de opciones
+          F=source/options/GraphicsSettingsSubState.hx
+          grep -q 'option.minValue = 60;' "$F"
+          sed -i 's/option\.minValue = 60;/option.minValue = 30;/' "$F"
+          echo "minimo de FPS cambiado a 30"
+
           # Liberar la memoria de la cancion al volver a los menus
           python3 - << 'CLEAN'
           import re
@@ -228,11 +234,10 @@ jobs:
           SWAPFILE="/psych.swap"
           FREE_MB=$(df -Pm / | awk 'NR==2 {print $4}')
           echo "Espacio libre en /: ${FREE_MB} MB"
-          # El tamano depende del espacio libre (se dejan al menos 120 MB)
-          SIZE=0
-          [ "$FREE_MB" -gt 420 ] && SIZE=300
-          [ "$FREE_MB" -gt 900 ] && SIZE=768
-          [ "$FREE_MB" -gt 1200 ] && SIZE=1024
+          # Usa casi todo el espacio libre (deja 100 MB), hasta un maximo de 1 GB
+          SIZE=$((FREE_MB - 100))
+          [ "$SIZE" -gt 1024 ] && SIZE=1024
+          [ "$SIZE" -lt 128 ] && SIZE=0
           if [ "$SIZE" -gt 0 ]; then
             $ESUDO fallocate -l ${SIZE}M "$SWAPFILE"
             $ESUDO chmod 600 "$SWAPFILE"
